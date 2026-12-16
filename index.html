@@ -92,7 +92,7 @@ button.reward-ready:hover:not(:disabled),.bottom-nav .tabs button.reward-ready:h
 }
 
 .setting-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px}.setting-check input{width:20px;height:20px;accent-color:#a99aff;flex:none}
-</style></head><body><header><div class="eyebrow">Era I · Machine Learning · Alpha 0.1 / Draft 14</div><h1>RESONANT SINGULARITY</h1><div class="sub">Recursive Ascension · University Research Laboratory</div></header><div class="sticky"><div class="wrap"><div class="stats" id="stats"></div></div></div><main class="main" id="main"></main><div class="bottom-nav"><nav class="tabs" id="tabs" aria-label="Laboratory sections"></nav></div><div id="toast" class="toast" role="status" aria-live="polite"></div><script>
+</style></head><body><header><div class="eyebrow">Era I · Machine Learning · Alpha 0.1 / Draft 14</div><h1>RESONANT SINGULARITY</h1><div class="sub">Recursive Ascension · University Research Laboratory</div></header><div class="sticky"><div class="wrap"><div class="stats" id="stats"></div></div></div><main class="main" id="main"></main><div class="bottom-nav"><nav class="tabs" id="tabs" aria-label="Laboratory sections"></nav></div><input id="saveFile" type="file" accept=".json,application/json" hidden aria-label="Import game save"><div id="toast" class="toast" role="status" aria-live="polite"></div><script>
 'use strict';
 const KEY='resonant-singularity-alpha-01-draft01',VERSION=7;
 // Keep legacy GPU indices stable for save migration. CPU items display first.
@@ -268,6 +268,49 @@ function action(a,i=0,n=0,isMax=false){
  if(qty>0||a==='bulkMax'||a==='active'||a==='alloc'||a==='devAlloc'||a==='customer')applyAction(a,i,qty);
  save();render();
 }
+function encodeSave(x){return JSON.stringify({format:'resonant-singularity-save',version:1,game:x},null,2);}
+function parseSave(raw){
+ if(typeof raw!=='string'||raw.length>5*1024*1024)throw Error('Save file is empty or too large.');
+ let parsed=JSON.parse(raw),x=parsed?.format==='resonant-singularity-save'?(parsed.version===1?parsed.game:null):parsed;
+ const obj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v),num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER,integer=v=>num(v)&&Number.isInteger(v),bool=v=>typeof v==='boolean',str=v=>typeof v==='string',arr=(v,n,test)=>Array.isArray(v)&&v.length===n&&v.every(test),map=v=>obj(v)&&Object.values(v).every(bool);
+ const need=(v,msg)=>{if(!v)throw Error('Invalid save: '+msg);};
+ need(obj(x)&&[5,6,VERSION].includes(x.version),'unsupported game version (requires Draft 11 or later)');
+ for(const k of ['funds','savings','rp','lifetime','manualRP','legacyRP','staff','hires','layoffs','peak','supply','cycle','time','energy','energyCost','payroll','stipends','grants','commercialEarned','contractEarned','lastRealAt','frontier'])need(num(x[k]),k);
+ for(const k of ['staff','hires','layoffs','peak','frontier'])need(integer(x[k]),k);
+ need(x.cycle<CYCLE&&x.frontier<HW.length,'clock or hardware frontier');
+ need(str(x.name)&&x.name.length<=60,'researcher name');
+ for(const k of ['staffPaid','vucaReleased','manualUpgrade','offlinePaused','powerPaused','collapsedLab','collapsedResearch'])need(bool(x[k]),k);
+ for(const k of ['reserveClicker','sortContracts'])if(x.version===VERSION)need(bool(x[k]),k);
+ for(const k of ['tech','completed','claimed','ui'])need(map(x[k]),k);
+ need(arr(x.owned,HW.length,integer)&&arr(x.powered,HW.length,integer)&&x.powered.every((v,i)=>v<=x.owned[i]),'hardware counts');
+ need(x.powered.reduce((a,n,i)=>a+n*HW[i].w,0)<=x.supply+1e-6,'power supply');
+ need(arr(x.tierRP,ML.length,num),'knowledge');
+ need(arr(x.tiers,ML.length,t=>obj(t)&&bool(t.unlocked)&&['capacity','active','perf','eff'].every(k=>integer(t[k]))&&t.active<=t.capacity),'research methods');
+ need(arr(x.projects,PROJECTS.length,p=>obj(p)&&bool(p.started)&&bool(p.done)&&num(p.work)&&num(p.allocation))&&x.projects.every((p,i)=>p.work<=PROJECTS[i].work+1e-6),'technology projects');
+ need(arr(x.customers,APPS.length,integer)&&x.customers.every((n,i)=>n<=APPS[i].max),'analytics customers');
+ need(arr(x.contracts,CONTRACTS.length,c=>obj(c)&&bool(c.accepted)&&integer(c.cycles)&&num(c.work)&&num(c.allocation)&&(c.request===undefined||c.request===null||num(c.request))&&(x.version===VERSION?num(c.earned):num(c.readyAt)&&integer(c.completed)))&&x.contracts.every((c,i)=>c.work<CONTRACTS[i].cu*CYCLE&&(x.version===VERSION||c.cycles<=CONTRACTS[i].cycles&&(!c.accepted||c.cycles<CONTRACTS[i].cycles))),'contracts');
+ need(['Manual','Research','Development','Revenue','Balanced','Custom'].includes(x.priority)&&arr(x.split,3,integer)&&x.split.reduce((a,b)=>a+b,0)===100,'priority');
+ need(x.intent===null||(obj(x.intent)&&arr(x.intent.research,ML.length,integer)&&arr(x.intent.development,PROJECTS.length,num)&&arr(x.intent.customers,APPS.length,integer)&&x.intent.customers.every((n,i)=>n<=APPS[i].max)&&num(x.intent.model)),'authorized workloads');
+ need(x.priority==='Manual'||x.intent!==null,'priority authorization');
+ need(obj(x.capital)&&['hardware','power','hiring','resale'].every(k=>num(x.capital[k])),'capital ledger');
+ need(Array.isArray(x.orders)&&x.orders.length<=10000&&x.orders.every(o=>obj(o)&&['hardware','power'].includes(o.kind)&&num(o.due)&&num(o.paid)&&(o.qty===undefined||integer(o.qty)&&o.qty>0)&&(o.kind==='power'||integer(o.i)&&o.i<HW.length)),'pending deliveries');
+ need(Array.isArray(x.models)&&x.models.length<=1&&x.models.every(m=>obj(m)&&str(m.name)&&m.name.length<=60&&m.architecture==='Classification'&&['training','complete'].includes(m.status)&&num(m.work)&&num(m.allocation)&&num(m.target)&&m.target>0&&m.work<=m.target+1e-6),'model');
+ need(Array.isArray(x.log)&&x.log.length<=25&&x.log.every(v=>str(v)&&v.length<=5000),'activity log');
+ let defaults=fresh(),out={};for(const k of Object.keys(defaults))out[k]=Object.prototype.hasOwnProperty.call(x,k)?x[k]:defaults[k];
+ out=migrate(out,x.version);out.contracts.forEach(c=>{if(c.request===undefined)c.request=null;});out.maxFocus=null;out.speed=1;out.lastRealAt=Math.min(out.lastRealAt,Date.now());return out;
+}
+function downloadSave(){
+ if(!background)foregroundStep();save();
+ let data=encodeSave(s),url=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=document.createElement('a');
+ a.href=url;a.download='Resonant-Singularity-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);toast('Save exported. Upload the JSON file to Google Drive to transfer it.');
+}
+function replaceFromSave(raw){
+ let next=parseSave(raw);if(!confirm('Import '+next.name+' · '+money(next.funds)+' · '+f(next.lifetime,0)+' lifetime RP? This replaces the current laboratory. Your current save will be backed up locally.'))return false;
+ if(!background)foregroundStep();save();let old=s;
+ localStorage.setItem(KEY+'-pre-import',encodeSave(old));
+ try{s=next;fit();check();catchUp();if(s.offlinePaused)s.speed=0;tab='Home';last=performance.now();saveClock=0;uiClock=0;save();if(!storageOK)throw Error('Could not save the imported laboratory.');render();toast('Save imported. Previous laboratory backed up.');return true;}catch(e){s=old;save();render();throw e;}
+}
+function savePanel(){let backup=false;try{backup=!!localStorage.getItem(KEY+'-pre-import');}catch(e){}return card('Save management',metric('Local autosave',storageOK?'Active':'Unavailable')+qtyGrid([btn('Export save','exportSave',0,0,false,'primary'),btn('Import save','importSave',0,0,false),btn('Restore backup','restoreSave',0,0,!backup)])+'<small>Export a JSON file, upload it to Google Drive, then import on another device. Import replaces local progress after confirmation; a local backup is kept. No automatic sync. Use the newest export and stop playing on the old device to avoid divergent progress.</small>');}
 function applyAction(a,i=0,n=0){let t=s.tiers[i],h=HW[i],m=model();if(managedEdit(a,i,n))return;switch(a){
 case 'tap':if(m?.status==='complete')return;if(rawFreeCU()+1e-8<1)return toast('Keep at least 1 CU/s free for manual research.');{let gain=manualGain();s.manualRP+=gain;earn(gain);}break;
 case 'manualUpgrade':if(m?.status==='complete'||s.manualUpgrade||!spendRP(50))return;s.manualUpgrade=true;break;
@@ -301,6 +344,9 @@ case 'projectStart':{if(!projectReady(i)||!spendRP(PROJECTS[i].rp))return;s.proj
 case 'devAlloc':{let p=s.projects[i];if(!p?.started||p.done)return;p.allocation=n===0?0:n===999999?p.allocation+devMax(i):n>0?p.allocation+Math.min(n,devMax(i)):Math.max(0,p.allocation+n);break;}
 case 'customer':{if(!appReady(i))return;s.customers[i]=n===0?0:n===999999?s.customers[i]+appMax(i):n>0?s.customers[i]+Math.min(n,appMax(i)):Math.max(0,s.customers[i]+n);break;}
 case 'alloc':if(!m||m.status!=='training')return;m.allocation=n===999999?m.allocation+Math.floor(freeCU()):n===0?0:n>0?m.allocation+Math.min(n,Math.floor(freeCU())):Math.max(0,m.allocation+n);break;
+case 'exportSave':try{downloadSave();}catch(e){toast('Export failed: '+e.message);}return;
+case 'importSave':$('saveFile').value='';$('saveFile').click();return;
+case 'restoreSave':try{let raw=localStorage.getItem(KEY+'-pre-import');if(raw)replaceFromSave(raw);}catch(e){toast('Restore failed: '+e.message);}return;
 case 'speed':s.speed=n;break;
 case 'rename':{let name=$('playerName').value.trim().slice(0,60);if(name)s.name=name;$('playerName')?.blur();break;}
 case 'reset':if(!confirm('Erase this alpha save and start over?'))return;s=fresh();tab='Home';if($('modelName'))$('modelName').value='';break;
@@ -485,8 +531,8 @@ function dashboard(){
 const NAV_ICONS={"Home":"<path d=\"M3 10 12 3l9 7v10h-6v-6H9v6H3z\"/>","Lab":"<path d=\"M9 3h6M10 3v7L4 20h16l-6-10V3M7 15h10\"/>","Learning":"<path d=\"M12 5C6 0 2 6 5 10c-4 5 1 11 7 8 6 3 11-3 7-8 3-4-1-10-7-5v13M5 10l3 2m11-2-3 2\"/>","Computing":"<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3\"/>","Models":"<path d=\"m12 3 5 3v6l-5 3-5-3V6zM7 12l-5 3v6l5 2 5-2v-6m5-3 5 3v6l-5 2-5-2\"/>","Hardware":"<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M7 9h5v6H7zM16 9h2m-2 4h2\"/>","Energy":"<path d=\"m13 2-9 12h7l-1 8 10-13h-7z\"/>","Tech":"<path d=\"M9 18h6m-5 3h4M8 14a7 7 0 1 1 8 0l-1 3H9z\"/>","Humans":"<circle cx=\"9\" cy=\"7\" r=\"3\"/><path d=\"M2 21v-4a7 7 0 0 1 14 0v4M17 4a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v3\"/>","Rewards":"<path d=\"M7 3h10v6a5 5 0 0 1-10 0V3zM7 5H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4m-5 2v6m-5 1h10\"/>"};
 NAV_ICONS.Business='<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 12h18m-12 0v3h6v-3"/>';
 function navLabel(t){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">'+NAV_ICONS[t==='Home'&&readyCount()?'Rewards':t]+'</svg><span>'+(t==='Computing'?'Compute':t)+(t==='Home'&&readyCount()?' ('+readyCount()+')':'')+'</span>';}
-function render(){let focus=document.activeElement,editing=focus?.tagName==='INPUT';if(pointerDown)return;$('stats').innerHTML=dashboard();if(editing||pointerDown)return;let nav=$('tabs');let scroll=nav.scrollLeft;let navMarkup=TABS.map(t=>`<button data-tab="${t}" class="${t===tab?'on':''} ${t==='Home'&&readyCount()?'reward-ready':''}" ${t===tab?'aria-current="page"':''}>${navLabel(t)}</button>`).join('');if(nav.innerHTML!==navMarkup)nav.innerHTML=navMarkup;nav.scrollLeft=scroll;let drafts={};for(let id of ['modelName','playerName'])if($(id))drafts[id]=$(id).value;let open=$('dev')?.open??false;$('main').innerHTML=screens[tab]()+`<details class="dev" id="dev" ${open?'open':''}><summary>Developer controls · ${s.speed===0?'Paused':s.speed+'×'} · ${storageOK?'Local save':'Save unavailable'}</summary><p class="sub">One shared simulation clock. Offline progress runs at 1× for up to 12 hours per absence (unless paused). Manual research is unaffected by speed.</p><div class="btns">${[0,1,2,5,10,50].map(n=>btn(n===0?'Pause':n+'×','speed',0,n,false,s.speed===n?'on':'')).join('')}${btn('Reset save','reset',0,0,false,'danger')}</div><small>Alpha 0.1 draft · simulated systems only · all prices/rates provisional.</small></details>`;for(let id in drafts)if($(id)&&id!=='playerName')$(id).value=drafts[id];}
-document.addEventListener('change',e=>{if(e.target?.id==='reserveClicker'){e.target.blur?.();action('reserveClicker');return;}if(e.target?.dataset?.split!==undefined){action('split',Number(e.target.dataset.split),Number(e.target.value));e.target.blur?.();}});
+function render(){let focus=document.activeElement,editing=focus?.tagName==='INPUT'&&!['checkbox','file'].includes(focus.type);if(pointerDown)return;$('stats').innerHTML=dashboard();if(editing||pointerDown)return;let nav=$('tabs');let scroll=nav.scrollLeft;let navMarkup=TABS.map(t=>`<button data-tab="${t}" class="${t===tab?'on':''} ${t==='Home'&&readyCount()?'reward-ready':''}" ${t===tab?'aria-current="page"':''}>${navLabel(t)}</button>`).join('');if(nav.innerHTML!==navMarkup)nav.innerHTML=navMarkup;nav.scrollLeft=scroll;let drafts={};for(let id of ['modelName','playerName'])if($(id))drafts[id]=$(id).value;let open=$('dev')?.open??false;$('main').innerHTML=screens[tab]()+ (tab==='Home'?savePanel():'')+`<details class="dev" id="dev" ${open?'open':''}><summary>Developer controls · ${s.speed===0?'Paused':s.speed+'×'} · ${storageOK?'Local save':'Save unavailable'}</summary><p class="sub">One shared simulation clock. Offline progress runs at 1× for up to 12 hours per absence (unless paused). Manual research is unaffected by speed.</p><div class="btns">${[0,1,2,5,10,50].map(n=>btn(n===0?'Pause':n+'×','speed',0,n,false,s.speed===n?'on':'')).join('')}${btn('Reset save','reset',0,0,false,'danger')}</div><small>Alpha 0.1 draft · simulated systems only · all prices/rates provisional.</small></details>`;for(let id in drafts)if($(id)&&id!=='playerName')$(id).value=drafts[id];}
+document.addEventListener('change',async e=>{if(e.target?.id==='saveFile'){let file=e.target.files?.[0];if(file){try{if(file.size>5*1024*1024)throw Error('Save file is too large.');replaceFromSave(await file.text());}catch(err){toast('Import rejected: '+err.message);}}e.target.value='';return;}if(e.target?.id==='reserveClicker'){e.target.blur?.();action('reserveClicker');return;}if(e.target?.dataset?.split!==undefined){action('split',Number(e.target.dataset.split),Number(e.target.value));e.target.blur?.();}});
 document.addEventListener('pointerdown',()=>{pointerDown=true;});window.addEventListener('pointerup',()=>{pointerDown=false;});window.addEventListener('pointercancel',()=>{pointerDown=false;});document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.tab){if(tab!==b.dataset.tab){tab=b.dataset.tab;render();window.scrollTo(0,0);}return;}if(b.dataset.a)action(b.dataset.a,Number(b.dataset.i),Number(b.dataset.n),b.dataset.max==='1');});
 // Foreground simulation at selected speed; background elapsed time at 1x.
 let background=!!document.hidden;
