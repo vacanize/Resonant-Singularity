@@ -68,7 +68,30 @@ button.reward-ready:hover:not(:disabled),.bottom-nav .tabs button.reward-ready:h
 .limit-note{margin:6px 0;padding:7px 9px;border:1px solid currentColor;border-radius:8px;background:#1c202e;font-size:12px;overflow-wrap:anywhere}.limit-note b,.limit-note small{display:block}.limit-note small{color:inherit;line-height:1.4}.limit-links{display:flex;gap:5px;flex-wrap:wrap}.limit-links:empty{display:none}.limit-links .action,.limit-links button{width:auto;min-height:32px;font-size:12px;padding:4px 9px;margin-top:4px}.max-status-wrap{grid-column:1/-1}.max-report{margin:0;padding:4px 7px;font-size:11px}.max-report small{font-size:11px}.dashboard-limit{grid-column:1/-1;border:1px solid currentColor;border-radius:6px;padding:4px 7px;font-size:11px;line-height:1.4;overflow-wrap:anywhere}.dashboard-limit .action{width:auto;margin:0 0 0 5px;min-height:28px;padding:2px 7px;font-size:11px}.limit-note.tone-critical,.dashboard-limit.tone-critical{background:#301e29}.limit-note.tone-caution,.dashboard-limit.tone-caution{background:#2e2821}
 .bottom-nav .tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:44px}.bottom-nav .tabs button svg{width:18px;height:18px;flex:none}.bottom-nav .tabs button span{white-space:nowrap;font-size:11px;max-width:100%;line-height:1.1}.bottom-nav .tabs button.on svg{color:var(--accent)}@media(max-width:360px){.bottom-nav .tabs button span{font-size:10px}.bottom-nav .tabs button svg{width:16px;height:16px}}
 .priority-slider{display:flex;flex-direction:column;gap:3px;font-size:12px;margin:7px 0}.priority-slider input{width:100%;padding:0;accent-color:#a99aff}.bottom-nav .tabs button.reward-ready svg{color:#79efab}
-</style></head><body><header><div class="eyebrow">Era I · Machine Learning · Alpha 0.1 / Draft 11</div><h1>RESONANT SINGULARITY</h1><div class="sub">Recursive Ascension · University Research Laboratory</div></header><div class="sticky"><div class="wrap"><div class="stats" id="stats"></div></div></div><main class="main" id="main"></main><div class="bottom-nav"><nav class="tabs" id="tabs" aria-label="Laboratory sections"></nav></div><div id="toast" class="toast" role="status" aria-live="polite"></div><script>
+
+/* Draft 12: touch-first navigation, including landscape tablets.
+   Only a wide, non-touch desktop gets a single row. */
+:root{--nav-height:135px}
+.bottom-nav{padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px))}
+.bottom-nav .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;overflow:visible}
+.bottom-nav .tabs button{height:56px;min-height:56px;min-width:0;padding:4px 2px;gap:4px;white-space:nowrap;overflow-wrap:normal}
+.bottom-nav .tabs button svg{width:22px;height:22px;flex:none}
+.bottom-nav .tabs button span{font-size:13px;line-height:1.15;white-space:nowrap}
+@media(max-width:430px){
+ :root{--nav-height:115px}
+ .bottom-nav{padding:5px 6px calc(5px + env(safe-area-inset-bottom,0px))}
+ .bottom-nav .tabs{gap:4px}
+ .bottom-nav .tabs button{height:50px;min-height:50px;gap:3px}
+ .bottom-nav .tabs button svg{width:19px;height:19px}
+ .bottom-nav .tabs button span{font-size:11px}
+}
+@media(max-width:360px){.bottom-nav .tabs button span{font-size:10px}}
+@media(min-width:1200px) and (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)){
+ :root{--nav-height:73px}
+ .bottom-nav .tabs{grid-template-columns:repeat(10,minmax(0,1fr))}
+}
+
+</style></head><body><header><div class="eyebrow">Era I · Machine Learning · Alpha 0.1 / Draft 12</div><h1>RESONANT SINGULARITY</h1><div class="sub">Recursive Ascension · University Research Laboratory</div></header><div class="sticky"><div class="wrap"><div class="stats" id="stats"></div></div></div><main class="main" id="main"></main><div class="bottom-nav"><nav class="tabs" id="tabs" aria-label="Laboratory sections"></nav></div><div id="toast" class="toast" role="status" aria-live="polite"></div><script>
 'use strict';
 const KEY='resonant-singularity-alpha-01-draft01',VERSION=5;
 // Keep legacy GPU indices stable for save migration. CPU items display first.
